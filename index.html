@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>C&M - Controle de Passaportes</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        :root {
+            --cor-laranja: #F5A623;
+            --cor-verde: #C8D946;
+            --cor-turquesa: #4ECDC4;
+            --cor-escuro: #2C5F5D;
+        }
+        .bg-cm-escuro { background-color: var(--cor-escuro); }
+        .bg-cm-laranja { background-color: var(--cor-laranja); }
+        .bg-cm-verde { background-color: var(--cor-verde); }
+        .bg-cm-turquesa { background-color: var(--cor-turquesa); }
+        .text-cm-escuro { color: var(--cor-escuro); }
+        .text-cm-laranja { color: var(--cor-laranja); }
+        .text-cm-verde { color: var(--cor-verde); }
+        .text-cm-turquesa { color: var(--cor-turquesa); }
+        .btn-cm { background: linear-gradient(135deg, var(--cor-laranja), var(--cor-verde), var(--cor-turquesa)); }
+        .btn-cm:hover { opacity: 0.9; }
+    </style>
+</head>
+<body class="bg-gray-50">
+    <div id="app"></div>
+
+    <script>
+        class ControlPassaportes {
+            constructor() {
+                this.loggedIn = false;
+                this.userName = '';
+                this.currentPage = 'dashboard';
+                this.passaportes = [];
+                this.comissaoPadrao = 5;
+                this.filtroDataInicio = this.getDataMesAtual();
+                this.filtroDataFim = this.getDataAtual();
+                
+                this.carregarDados();
+                this.render();
+            }
+
+            getDataAtual() {
+                return new Date().toISOString().split('T')[0];
+            }
+
+            getDataMesAtual() {
+                const hoje = new Date();
+                const primeiroDia = new Date(hoje.getFullYear(), hoje.getMonth(), 1);
+                return primeiroDia.toISOString().split('T')[0];
+            }
+
+            carregarDados() {
+                const dados = localStorage.getItem('appCMPassaportes');
+                if (dados) {
+                    const { passaportes, comissao } = JSON.parse(dados);
+                    this.passaportes = passaportes || [];
+                    this.comissaoPadrao = comissao || 5;
+                }
+            }
+
+            salvarDados() {
+                localStorage.setItem('appCMPassaportes', JSON.stringify({
+                    passaportes: this.passaportes,
+                    comissao: this.comissaoPadrao
+                }));
+            }
+
+            login(nome) {
+                if (nome.trim()) {
+                    this.userName = nome;
+                    this.loggedIn = true;
+                    this.render();
+                }
+            }
+
+            logout() {
+                this.loggedIn = false;
+                this.userName = '';
+                this.render();
+            }
+
+            getPassaportesFiltrados() {
+                return this.passaportes.filter(p => {
+                    const dataAssinatura = new Date(p.dataAssinatura);
+                    const dataInicio = new Date(this.filtroDataInicio);
+                    const dataFim = new Date(this.filtroDataFim);
+                    dataFim.setHours(23, 59, 59, 999);
+                    return dataAssinatura >= dataInicio && dataAssinatura <= dataFim;
+                });
+            }
+
+            exportarExcel() {
+                const passaportesFiltrados = this.getPassaportesFiltrados();
+                
+                const dados = passaportesFiltrados.map(p => ({
+                    'Nº Contrato': p.numeroContrato,
+                    'Nome Cliente': p.nomeCliente,
+                    'Valor Contrato (R$)': p.valorContrato.toFixed(2),
+                    'Data Assinatura': p.dataAssinatura,
+                    'Período Validade': p.periodoValidade,
+                    'Forma Pagamento': p.formaPagamento,
+                    'Plano': p.planoAssinado,
+                    'Beneficiários': p.quantBeneficiarios
+                }));
+
+                const totalVendido = passaportesFiltrados.reduce((sum, p) => sum + parseFloat(p.valorContrato || 0), 0);
+                const totalComissao = (totalVendido * this.comissaoPadrao) / 100;
+
+                dados.push({});
+                dados.push({ 'Nº Contrato': 'RESUMO DO PERÍODO' });
+                dados.push({ 'Nº Contrato': 'Total de Passaportes', 'Nome Cliente': passaportesFiltrados.length });
+                dados.push({ 'Nº Contrato': 'Valor Total (R$)', 'Nome Cliente': totalVendido.toFixed(2) });
+                dados.push({ 'Nº Contrato': `Comissão ${this.comissaoPadrao}% (R$)`, 'Nome Cliente': totalComissao.toFixed(2) });
+
+                const ws = XLSX.utils.json_to_sheet(dados);
+                const wb = XLSX.utils.book_new();
+                XLSX.utils.book_append_sheet(wb, ws, 'Passaportes');
+                
+                XLSX.writeFile(wb, `C&M_Relatorio_Passaportes_${new Date().toISOString().split('T')[0]}.xlsx`);
+            }
+
+            render() {
+                const app = document.getElementById('app');
+                
+                if (!this.loggedIn) {
+                    app.innerHTML = `
+                        <div class="min-h-screen bg-cm-escuro flex items-center justify-center p-4">
+                            <div class="bg-white rounded-lg shadow-2xl p-8 w-full max-w-md">
+                                <div class="flex justify-center mb-8">
+                                    <div class="flex gap-2">
+                                        <div class="w-16 h-20 bg-cm-laranja rounded flex items-center justify-center">
+                                            <span class="text-cm-escuro text-4xl font-bold">C</span>
+                                        </div>
+                                        <div class="w-16 h-20 bg-cm-verde rounded flex items-center justify-center">
+                                            <span class="text-cm-escuro text-4xl font-bold">&</span>
+                                        </div>
+                                        <div class="w-16 h-20 bg-cm-turquesa rounded flex items-center justify-center">
+                                            <span class="text-cm-escuro text-4xl font-bold">M</span>
+                                        </div>
+                                    </div>
+                                </div>
+                                <h1 class="text-2xl font-bold text-center text-cm-escuro mb-2">Controle de Passaportes</h1>
+                                <p class="text-gray-600 text-center mb-6 text-sm">Parques & Resorts - Gestão de Vendas</p>
+                                <input type="text" id="loginInput" placeholder="Digite seu nome" class="w-full px-4 py-3 border border-gray-300 rounded-lg mb-4 focus:outline-none focus:border-cm-turquesa" />
+                                <button onclick="app.login(document.getElementById('loginInput').value)" class="w-full btn-cm text-white py-3 rounded-lg font-semibold transition">Entrar</button>
+                            </div>
+                        </div>
+                    `;
+                    return;
+                }
+
+                let conteudo = '';
+
+                if (this.currentPage === 'dashboard') {
+                    const passaportesFiltrados = this.getPassaportesFiltrados();
+                    const totalVendido = passaportesFiltrados.reduce((sum, p) => sum + parseFloat(p.valorContrato || 0), 0);
+                    const totalComissao = (totalVendido * this.comissaoPadrao) / 100;
+
+                    const planoGold = passaportesFiltrados.filter(p => p.planoAssinado === 'Gold').length;
+                    const planoBlack = passaportesFiltrados.filter(p => p.planoAssinado === 'Black').length;
+
+                    conteudo = `
+                        <div>
+                            <h2 class="text-2xl font-bold mb-6 text-cm-escuro">Dashboard</h2>
+                            
+                            <div class="bg-white p-6 rounded-lg shadow mb-8">
+                                <h3 class="text-lg font-bold mb-4 text-cm-escuro">📅 Filtrar por Período</h3>
+                                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                    <div>
+                                        <label class="block text-sm font-semibold mb-2 text-cm-escuro">Data Início</label>
+                                        <input type="date" id="filtroInicio" value="${this.filtroDataInicio}" class="w-full px-4 py-2 border rounded-lg focus:border-cm-turquesa" />
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm font-semibold mb-2 text-cm-escuro">Data Fim</label>
+                                        <input type="date" id="filtroFim" value="${this.filtroDataFim}" class="w-full px-4 py-2 border rounded-lg focus:border-cm-turquesa" />
+                                    </div>
+                                    <div class="flex items-end">
+                                        <button onclick="app.filtroDataInicio = app.getDataMesAtual(); app.filtroDataFim = app.getDataAtual(); app.render();" class="w-full bg-cm-escuro hover:opacity-90 text-white py-2 rounded-lg font-semibold">Mês Atual</button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
+                                <div class="bg-white p-6 rounded-lg shadow border-t-4 border-cm-laranja">
+                                    <p class="text-gray-600">Total Vendido</p>
+                                    <p class="text-3xl font-bold text-cm-escuro">R$ ${totalVendido.toFixed(2)}</p>
+                                    <p class="text-xs text-gray-500 mt-2">${passaportesFiltrados.length} passaportes</p>
+                                </div>
+                                <div class="bg-white p-6 rounded-lg shadow border-t-4 border-cm-verde">
+                                    <p class="text-gray-600">Comissão ${this.comissaoPadrao}%</p>
+                                    <p class="text-3xl font-bold text-cm-escuro">R$ ${totalComissao.toFixed(2)}</p>
+                                </div>
+                                <div class="bg-white p-6 rounded-lg shadow border-t-4 border-cm-turquesa">
+                                    <p class="text-gray-600">Plano Gold</p>
+                                    <p class="text-3xl font-bold text-cm-escuro">${planoGold}</p>
+                                    <p class="text-xs text-gray-500 mt-2">contratos</p>
+                                </div>
+                                <div class="bg-white p-6 rounded-lg shadow border-t-4 border-gray-800">
+                                    <p class="text-gray-600">Plano Black</p>
+                                    <p class="text-3xl font-bold text-cm-escuro">${planoBlack}</p>
+                                    <p class="text-xs text-gray-500 mt-2">contratos</p>
+                                </div>
+                            </div>
+
+                            <div class="bg-white p-6 rounded-lg shadow">
+                                <div class="flex justify-between items-center mb-4">
+                                    <h3 class="text-xl font-bold text-cm-escuro">Passaportes do Período</h3>
+                                    ${passaportesFiltrados.length > 0 ? '<button onclick="app.exportarExcel()" class="bg-cm-verde hover:opacity-90 text-cm-escuro px-4 py-2 rounded-lg font-semibold">📥 Exportar Excel</button>' : ''}
+                                </div>
+                                ${passaportesFiltrados.length === 0 ? '<p class="text-gray-500">Nenhum passaporte neste período</p>' : `
+                                    <div class="overflow-x-auto">
+                                        <table class="w-full text-sm">
+                                            <thead class="bg-cm-escuro text-white">
+                                                <tr>
+                                                    <th class="px-4 py-2 text-left">Nº Contrato</th>
+                                                    <th class="px-4 py-2 text-left">Cliente</th>
+                                                    <th class="px-4 py-2 text-left">Plano</th>
+                                                    <th class="px-4 py-2 text-left">Valor</th>
+                                                    <th class="px-4 py-2 text-left">Pagamento</th>
+                                                    <th class="px-4 py-2 text-left">Validade</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                ${passaportesFiltrados.map((p, i) => `
+                                                    <tr class="border-b ${i % 2 === 0 ? 'bg-gray-50' : ''}">
+                                                        <td class="px-4 py-2 font-semibold">${p.numeroContrato}</td>
+                                                        <td class="px-4 py-2">${p.nomeCliente}</td>
+                                                        <td class="px-4 py-2"><span class="px-2 py-1 rounded text-xs font-semibold ${p.planoAssinado === 'Gold' ? 'bg-yellow-100 text-yellow-800' : 'bg-gray-800 text-white'}">${p.planoAssinado}</span></td>
+                                                        <td class="px-4 py-2 font-semibold text-cm-escuro">R$ ${p.valorContrato.toFixed(2)}</td>
+                                                        <td class="px-4 py-2">${p.formaPagamento}</td>
+                                                        <td class="px-4 py-2">${p.periodoValidade}</td>
+                                                    </tr>
+                                                `).join('')}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                `}
+                            </div>
+                        </div>
+                    `;
+                }
+
+                else if (this.currentPage === 'passaportes') {
+                    conteudo = `
+                        <div>
+                            <h2 class="text-2xl font-bold mb-6 text-cm-escuro">Registrar Novo Passaporte</h2>
+                            
+                            <div class="bg-white p-6 rounded-lg shadow mb-8">
+                                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                                    <input type="text" id="numeroContrato" placeholder="Nº do Contrato" class="px-4 py-2 border rounded-lg focus:border-cm-turquesa" />
+                                    <input type="text" id="nomeCliente" placeholder="Nome do Cliente" class="px-4 py-2 border rounded-lg focus:border-cm-turquesa" />
+                                    <input type="number" id="valorContrato" placeholder="Valor do Contrato (R$)" step="0.01" class="px-4 py-2 border rounded-lg focus:border-cm-turquesa" />
+                                    <input type="date" id="dataAssinatura" placeholder="Data da Assinatura" value="${this.getDataAtual()}" class="px-4 py-2 border rounded-lg focus:border-cm-turquesa" />
+                                    <input type="text" id="periodoValidade" placeholder="Período de Validade (ex: 12 meses)" class="px-4 py-2 border rounded-lg focus:border-cm-turquesa" />
+                                    <select id="formaPagamento" class="px-4 py-2 border rounded-lg focus:border-cm-turquesa">
+                                        <option value="">Forma de Pagamento</option>
+                                        <option value="PIX">PIX</option>
+                                        <option value="Cartão 1x">Cartão 1x</option>
+                                        <option value="Cartão 2x">Cartão 2x</option>
+                                        <option value="Cartão 3x">Cartão 3x</option>
+                                        <option value="Cartão 4x">Cartão 4x</option>
+                                        <option value="Cartão 5x">Cartão 5x</option>
+                                        <option value="Cartão 6x">Cartão 6x</option>
+                                        <option value="Cartão 7x">Cartão 7x</option>
+                                        <option value="Cartão 8x">Cartão 8x</option>
+                                        <option value="Cartão 9x">Cartão 9x</option>
+                                        <option value="Cartão 10x">Cartão 10x</option>
+                                    </select>
+                                    <select id="planoAssinado" class="px-4 py-2 border rounded-lg focus:border-cm-turquesa">
+                                        <option value="">Plano Assinado</option>
+                                        <option value="Gold">Gold</option>
+                                        <option value="Black">Black</option>
+                                    </select>
+                                    <select id="quantBeneficiarios" class="px-4 py-2 border rounded-lg focus:border-cm-turquesa">
+                                        <option value="">Quantidade de Beneficiários</option>
+                                        <option value="1">1 Beneficiário</option>
+                                        <option value="2">2 Beneficiários</option>
+                                        <option value="3">3 Beneficiários</option>
+                                        <option value="4">4 Beneficiários</option>
+                                        <option value="5">5 Beneficiários</option>
+                                        <option value="6">6 Beneficiários</option>
+                                    </select>
+                                </div>
+                                <button onclick="app.adicionarPassaporte()" class="w-full mt-6 btn-cm text-white py-3 rounded-lg font-semibold">✅ Registrar Passaporte</button>
+                            </div>
+
+                            <div class="bg-white rounded-lg shadow overflow-x-auto">
+                                <table class="w-full text-sm">
+                                    <thead class="bg-cm-escuro text-white">
+                                        <tr>
+                                            <th class="px-4 py-3 text-left">Nº Contrato</th>
+                                            <th class="px-4 py-3 text-left">Cliente</th>
+                                            <th class="px-4 py-3 text-left">Plano</th>
+                                            <th class="px-4 py-3 text-left">Valor</th>
+                                            <th class="px-4 py-3 text-left">Beneficiários</th>
+                                            <th class="px-4 py-3 text-left">Ações</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        ${this.passaportes.map((p, i) => `
+                                            <tr class="border-b ${i % 2 === 0 ? 'bg-gray-50' : ''}">
+                                                <td class="px-4 py-3 font-semibold">${p.numeroContrato}</td>
+                                                <td class="px-4 py-3">${p.nomeCliente}</td>
+                                                <td class="px-4 py-3"><span class="px-2 py-1 rounded text-xs font-semibold ${p.planoAssinado === 'Gold' ? 'bg-yellow-100 text-yellow-800' : 'bg-gray-800 text-white'}">${p.planoAssinado}</span></td>
+                                                <td class="px-4 py-3 font-semibold text-cm-escuro">R$ ${p.valorContrato.toFixed(2)}</td>
+                                                <td class="px-4 py-3">${p.quantBeneficiarios}</td>
+                                                <td class="px-4 py-3">
+                                                    <button onclick="app.deletarPassaporte(${p.id})" class="bg-red-500 text-white px-3 py-1 rounded hover:bg-red-600">🗑️</button>
+                                                </td>
+                                            </tr>
+                                        `).join('')}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    `;
+                }
+
+                else if (this.currentPage === 'config') {
+                    conteudo = `
+                        <div>
+                            <h2 class="text-2xl font-bold mb-6 text-cm-escuro">Configurações</h2>
+                            <div class="bg-white p-6 rounded-lg shadow max-w-md">
+                                <h3 class="text-xl font-bold mb-4 text-cm-escuro">Comissão Padrão</h3>
+                                <div class="mb-4">
+                                    <label class="block text-sm font-semibold mb-2 text-cm-escuro">Percentual de Comissão (%)</label>
+                                    <input type="number" id="comissaoConfig" step="0.1" value="${this.comissaoPadrao}" class="w-full px-4 py-2 border rounded-lg focus:border-cm-turquesa" />
+                                </div>
+                                <button onclick="app.atualizarComissao()" class="w-full btn-cm text-white py-2 rounded-lg mb-4 font-semibold">Salvar Comissão</button>
+                                <p class="text-gray-600 text-sm mb-6">Esta comissão será aplicada automaticamente em todas as vendas</p>
+                                
+                                <div class="mt-8 pt-8 border-t">
+                                    <p class="text-gray-600 mb-4">Total de passaportes: <strong>${this.passaportes.length}</strong></p>
+                                    <button onclick="if(confirm('Limpar todos os dados?')) { app.passaportes = []; app.salvarDados(); app.render(); }" class="w-full bg-red-600 text-white py-2 rounded-lg hover:bg-red-700">🗑️ Limpar Dados</button>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                }
+
+                app.innerHTML = `
+                    <div class="min-h-screen bg-gray-50">
+                        <div class="bg-cm-escuro text-white shadow-lg">
+                            <div class="max-w-6xl mx-auto px-4 py-4 flex justify-between items-center">
+                                <div class="flex items-center gap-4">
+                                    <div class="flex gap-1">
+                                        <div class="w-8 h-10 bg-cm-laranja rounded flex items-center justify-center">
+                                            <span class="text-cm-escuro text-xl font-bold">C</span>
+                                        </div>
+                                        <div class="w-8 h-10 bg-cm-verde rounded flex items-center justify-center">
+                                            <span class="text-cm-escuro text-xl font-bold">&</span>
+                                        </div>
+                                        <div class="w-8 h-10 bg-cm-turquesa rounded flex items-center justify-center">
+                                            <span class="text-cm-escuro text-xl font-bold">M</span>
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <h1 class="text-xl font-bold">Controle de Passaportes</h1>
+                                        <p class="text-xs text-gray-300">Olá, ${this.userName}!</p>
+                                    </div>
+                                </div>
+                                <button onclick="app.logout()" class="bg-red-500 hover:bg-red-600 px-4 py-2 rounded-lg text-sm">🚪 Sair</button>
+                            </div>
+                        </div>
+
+                        <div class="bg-white shadow border-b">
+                            <div class="max-w-6xl mx-auto flex gap-4 px-4 py-3 overflow-x-auto">
+                                <button onclick="app.currentPage = 'dashboard'; app.render();" class="px-4 py-2 rounded-lg whitespace-nowrap font-semibold ${this.currentPage === 'dashboard' ? 'bg-cm-turquesa text-white' : 'bg-gray-200 text-gray-700'}">📊 Dashboard</button>
+                                <button onclick="app.currentPage = 'passaportes'; app.render();" class="px-4 py-2 rounded-lg whitespace-nowrap font-semibold ${this.currentPage === 'passaportes' ? 'bg-cm-turquesa text-white' : 'bg-gray-200 text-gray-700'}">🎫 Passaportes</button>
+                                <button onclick="app.currentPage = 'config'; app.render();" class="px-4 py-2 rounded-lg whitespace-nowrap font-semibold ${this.currentPage === 'config' ? 'bg-cm-turquesa text-white' : 'bg-gray-200 text-gray-700'}">🔧 Config</button>
+                            </div>
+                        </div>
+
+                        <div class="max-w-6xl mx-auto px-4 py-8">
+                            ${conteudo}
+                        </div>
+                    </div>
+                `;
+
+                this.adicionarListeners();
+            }
+
+            adicionarListeners() {
+                const filtroInicio = document.getElementById('filtroInicio');
+                const filtroFim = document.getElementById('filtroFim');
+                if (filtroInicio) {
+                    filtroInicio.addEventListener('change', (e) => {
+                        this.filtroDataInicio = e.target.value;
+                        this.render();
+                    });
+                }
+                if (filtroFim) {
+                    filtroFim.addEventListener('change', (e) => {
+                        this.filtroDataFim = e.target.value;
+                        this.render();
+                    });
+                }
+            }
+
+            adicionarPassaporte() {
+                const numeroContrato = document.getElementById('numeroContrato')?.value || '';
+                const nomeCliente = document.getElementById('nomeCliente')?.value || '';
+                const valorContrato = parseFloat(document.getElementById('valorContrato')?.value || 0);
+                const dataAssinatura = document.getElementById('dataAssinatura')?.value || '';
+                const periodoValidade = document.getElementById('periodoValidade')?.value || '';
+                const formaPagamento = document.getElementById('formaPagamento')?.value || '';
+                const planoAssinado = document.getElementById('planoAssinado')?.value || '';
+                const quantBeneficiarios = document.getElementById('quantBeneficiarios')?.value || '';
+
+                if (!numeroContrato || !nomeCliente || !valorContrato || !dataAssinatura || !periodoValidade || !formaPagamento || !planoAssinado || !quantBeneficiarios) {
+                    alert('Preencha todos os campos!');
+                    return;
+                }
+
+                this.passaportes.push({
+                    id: Date.now(),
+                    numeroContrato,
+                    nomeCliente,
+                    valorContrato,
+                    dataAssinatura,
+                    periodoValidade,
+                    formaPagamento,
+                    planoAssinado,
+                    quantBeneficiarios
+                });
+
+                this.salvarDados();
+                this.render();
+                alert('Passaporte registrado com sucesso!');
+            }
+
+            deletarPassaporte(id) {
+                if (confirm('Deletar passaporte?')) {
+                    this.passaportes = this.passaportes.filter(p => p.id !== id);
+                    this.salvarDados();
+                    this.render();
+                }
+            }
+
+            atualizarComissao() {
+                const novaComissao = parseFloat(document.getElementById('comissaoConfig')?.value || 5);
+                this.comissaoPadrao = novaComissao;
+                this.salvarDados();
+                alert(`Comissão atualizada para ${novaComissao}%!`);
+                this.render();
+            }
+        }
+
+        const app = new ControlPassaportes();
+    </script>
+</body>
+</html>
